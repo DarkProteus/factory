@@ -1,15 +1,21 @@
 ---
 id: TASK-92
 title: 'Сейв: здания, карта и исследования не сверяются между собой'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T00:35:00Z'
+updated_date: '2026-12-28T00:17:00Z'
 labels:
   - quality
 milestone: m-7
 dependencies: []
 references:
   - save
+modified_files:
+  - packages/save/src/index.forged.test.ts
+  - packages/save/src/migrate.test.ts
+  - packages/save/src/validate.ts
+  - packages/save/src/validateResearch.ts
 priority: low
 type: bug
 ordinal: 98000
@@ -28,8 +34,16 @@ ordinal: 98000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Тест: ключ здания принимается только в каноничном виде (String(id) === ключ), id — целое больше 0 и меньше nextId
-- [ ] #2 Тест: здание целиком на карте, occupancy совпадает с отпечатками зданий (отсюда же граница на число зданий)
-- [ ] #3 Тест: research.active не входит в research.done
-- [ ] #4 pnpm test зелёный
+- [x] #1 Тест: ключ здания принимается только в каноничном виде (String(id) === ключ), id — целое больше 0 и меньше nextId
+- [x] #2 Тест: здание целиком на карте, occupancy совпадает с отпечатками зданий (отсюда же граница на число зданий)
+- [x] #3 Тест: research.active не входит в research.done
+- [x] #4 pnpm test зелёный
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+checkPlacement (validate.ts) строит карту занятости по отпечаткам зданий и сверяет её с occupancy; здания не могут пересекаться, поэтому их не больше, чем клеток. nextId — точное целое не меньше 1: за 2^53 номера перестали бы расти.
+В migrate.test.ts исправлен тест «изученная технология сохраняется»: в нём одна технология была и активной, и изученной, а игра такого состояния не создаёт.
+Проверка размера карты и прочих полей сюда не входит, см. TASK-93.
+<!-- SECTION:NOTES:END -->

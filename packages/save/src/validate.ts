@@ -1,7 +1,7 @@
-import { buildings, items, recipes } from '@factory/content';
-import type { SimState } from '@factory/sim';
-import { SaveError } from './errors';
-import { checkLab, checkResearch } from './validateResearch';
+import { buildings, items, recipes, type ItemDef } from '@factory/content';
+import { footprintSize, type Dir, type SimState } from '@factory/sim';
+import { SaveError, show } from './errors';
+import { checkLab, checkResearch, labRefund } from './validateResearch';
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -12,19 +12,28 @@ function fail(where: string, what: string): never {
 
 function checkItem(item: unknown, where: string): void {
   if (typeof item !== 'string' || !Object.hasOwn(items, item)) {
-    throw new SaveError(`В сохранении есть предмет «${String(item)}», которого нет в игре (${where}).`);
+    throw new SaveError(`В сохранении есть предмет «${show(item)}», которого нет в игре (${where}).`);
   }
 }
 
-function checkStack(stack: unknown, where: string, allowEmpty = false): void {
+const itemDefs: Readonly<Record<string, ItemDef>> = items;
+
+/** extra — сколько предметов этого вида допустимо сверх стопки (нужно лаборатории). */
+type Extra = (item: string) => number;
+const noExtra: Extra = () => 0;
+
+function checkStack(stack: unknown, where: string, allowEmpty = false, extra = noExtra): void {
   if (!isObject(stack)) fail(where, 'ожидалась стопка предметов');
   checkItem(stack.item, where);
   if (!Number.isInteger(stack.count) || (stack.count as number) < (allowEmpty ? 0 : 1)) fail(where, 'неверное количество');
+  const item = stack.item as string;
+  const max = itemDefs[item]!.stack + extra(item);
+  if ((stack.count as number) > max) fail(where, `предметов «${item}» больше, чем помещается (${max})`);
 }
 
-function checkStacks(list: unknown, where: string, allowEmpty = false): void {
+function checkStacks(list: unknown, where: string, allowEmpty = false, extra = noExtra): void {
   if (!Array.isArray(list)) fail(where, 'ожидался список');
-  list.forEach((s, i) => checkStack(s, `${where}[${i}]`, allowEmpty));
+  list.forEach((s, i) => checkStack(s, `${where}[${i}]`, allowEmpty, extra));
 }
 
 function checkMap(map: unknown): void {
@@ -72,32 +81,42 @@ function checkCrafterInput(b: Record<string, unknown>, where: string): void {
   }
 }
 
-function checkBuilding(key: string, b: unknown): void {
-  const where = `здание ${key}`;
+/** Топливо: только предмет, который горит. Иначе цикл сжигания в sim/fuel.ts не набирает энергию и не кончается. */
+function checkFuel(fuel: unknown, where: string): void {
+  checkStack(fuel, where);
+  const { item } = fuel as { item: string };
+  if (itemDefs[item]!.fuel === undefined) fail(where, `предмет «${item}» не горит`);
+}
+
+function checkBuilding(key: string, b: unknown, nextId: number): void {
+  const where = `здание ${show(key)}`;
   if (!isObject(b)) fail(where, 'ожидался объект');
   if (typeof b.type !== 'string' || !Object.hasOwn(buildings, b.type)) {
-    throw new SaveError(`В сохранении есть здание «${String(b.type)}», которого нет в игре (${where}).`);
+    throw new SaveError(`В сохранении есть здание «${show(b.type)}», которого нет в игре (${where}).`);
   }
-  if (b.id !== Number(key)) fail(where, 'id не совпадает с ключом');
+  // Ключ только в каноничном виде: при ключе «01» sim не находит здание по его id.
+  if (!Number.isSafeInteger(b.id) || String(b.id) !== key) fail(where, 'id не совпадает с ключом');
+  if ((b.id as number) < 1 || (b.id as number) >= nextId) fail(where, 'id вне выданных номеров');
   for (const f of ['x', 'y', 'progress'] as const) {
     if (!Number.isFinite(b[f])) fail(where, `неверное поле ${f}`);
   }
   if (![0, 1, 2, 3].includes(b.dir as number)) fail(where, 'неверное направление');
   if (b.output !== null) checkStack(b.output, `${where}.output`);
   // Вход крафтера хранит стек на ингредиент, в том числе пустой (после старта цикла).
-  if (b.input !== undefined) checkStacks(b.input, `${where}.input`, true);
+  const isLab = buildings[b.type as keyof typeof buildings].behavior === 'lab';
+  if (b.input !== undefined) checkStacks(b.input, `${where}.input`, true, isLab ? labRefund : noExtra);
   if (b.slots !== undefined) checkStacks(b.slots, `${where}.slots`);
-  if (b.fuel !== undefined) checkStack(b.fuel, `${where}.fuel`);
+  if (b.fuel !== undefined) checkFuel(b.fuel, `${where}.fuel`);
   if (b.filter !== undefined) checkItem(b.filter, `${where}.filter`);
   if (b.burn !== undefined && (!Number.isInteger(b.burn) || (b.burn as number) < 0)) fail(where, 'неверное поле burn');
   if (b.recipe !== undefined && (typeof b.recipe !== 'string' || !Object.hasOwn(recipes, b.recipe))) {
-    fail(where, `неизвестный рецепт «${String(b.recipe)}»`);
+    fail(where, `неизвестный рецепт «${show(b.recipe)}»`);
   }
   if (b.recipe !== undefined && recipes[b.recipe as keyof typeof recipes].madeIn !== b.type) {
     fail(where, `рецепт «${String(b.recipe)}» не делается в этом здании`);
   }
   // У лаборатории вход — ячейки пакетов без рецепта, а идущая единица — поле unit (TASK-59).
-  if (buildings[b.type as keyof typeof buildings].behavior === 'lab') checkLab(b, where);
+  if (isLab) checkLab(b, where);
   else checkCrafterInput(b, where);
   if (b.underground !== undefined && b.underground !== 'in' && b.underground !== 'out') fail(where, 'неверное поле underground');
   if (b.belt !== undefined) {
@@ -107,6 +126,31 @@ function checkBuilding(key: string, b: unknown): void {
       checkItem(it.item, `${where}.belt[${i}]`);
     });
   }
+}
+
+/**
+ * Здания и карта согласованы: каждое здание целиком на карте, отпечатки не пересекаются, а occupancy
+ * хранит ровно их. Поэтому зданий не больше, чем клеток. Предполагает, что карта и здания уже проверены.
+ */
+function checkPlacement(map: SimState['map'], placed: SimState['buildings']): void {
+  const { width, height, occupancy } = map;
+  const expected = new Array<number>(width * height).fill(0);
+  for (const b of Object.values(placed)) {
+    const where = `здание ${b.id}`;
+    const [w, h] = footprintSize(buildings[b.type as keyof typeof buildings].size, b.dir as Dir);
+    if (!Number.isInteger(b.x) || !Number.isInteger(b.y) || b.x < 0 || b.y < 0 || b.x + w > width || b.y + h > height) {
+      fail(where, 'стоит вне карты');
+    }
+    for (let y = b.y; y < b.y + h; y++) {
+      for (let x = b.x; x < b.x + w; x++) {
+        const i = y * width + x;
+        if (expected[i] !== 0) fail(where, `стоит на здании ${expected[i]}`);
+        expected[i] = b.id;
+      }
+    }
+  }
+  const wrong = expected.findIndex((id, i) => occupancy[i] !== id);
+  if (wrong >= 0) fail('карта.occupancy', `клетка ${wrong} не совпадает со зданиями`);
 }
 
 function checkMining(mining: unknown): void {
@@ -123,7 +167,7 @@ function checkCraftQueue(queue: unknown): void {
     const where = `очередь крафта[${i}]`;
     if (!isObject(job)) fail(where, 'ожидался объект');
     if (typeof job.recipe !== 'string' || !Object.hasOwn(recipes, job.recipe)) {
-      fail(where, `неизвестный рецепт «${String(job.recipe)}»`);
+      fail(where, `неизвестный рецепт «${show(job.recipe)}»`);
     }
     const def = recipes[job.recipe as keyof typeof recipes];
     if (def.madeIn !== 'assembler') fail(where, 'рецепт нельзя делать руками');
@@ -137,13 +181,16 @@ function checkCraftQueue(queue: unknown): void {
 /** Проверяет форму разобранного JSON и ссылки на content; при ошибке бросает SaveError. */
 export function validateState(state: unknown): SimState {
   if (!isObject(state)) fail('состояние', 'ожидался объект');
-  for (const f of ['tick', 'rng', 'nextId'] as const) {
+  for (const f of ['tick', 'rng'] as const) {
     if (!Number.isInteger(state[f])) fail('состояние', `неверное поле ${f}`);
   }
+  // Номер следующего здания растёт на 1, поэтому он обязан быть точным целым.
+  if (!Number.isSafeInteger(state.nextId) || (state.nextId as number) < 1) fail('состояние', 'неверное поле nextId');
   if (!isObject(state.counters)) fail('состояние', 'неверное поле counters');
   checkMap(state.map);
   if (!isObject(state.buildings)) fail('состояние', 'неверное поле buildings');
-  for (const [key, b] of Object.entries(state.buildings)) checkBuilding(key, b);
+  for (const [key, b] of Object.entries(state.buildings)) checkBuilding(key, b, state.nextId as number);
+  checkPlacement(state.map as SimState['map'], state.buildings as SimState['buildings']);
   checkStacks(state.inventory, 'инвентарь');
   checkMining(state.mining);
   checkCraftQueue(state.craftQueue);

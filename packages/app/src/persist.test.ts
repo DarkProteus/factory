@@ -1,6 +1,6 @@
 import { SAVE_VERSION } from '@factory/save';
 import { createState, hash, tick, type SimState } from '@factory/sim';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BROKEN_KEY,
   clearSave,
@@ -96,6 +96,37 @@ describe('loadGame', () => {
     expect(r.error).toContain('Начата новая партия');
     expect(storage.getItem(SAVE_KEY)).toBeNull();
     expect(storage.getItem(BROKEN_KEY)).not.toBeNull();
+  });
+
+  it('сейв с объектом вместо id: новая партия, сообщение, текст сейва отложен', () => {
+    const storage = new FakeStorage();
+    saveGame(storage, newGame());
+    const text = storage.getItem(SAVE_KEY)!.replace('"item":"generator"', '"item":{"toString":1,"valueOf":1}');
+    storage.setItem(SAVE_KEY, text);
+    const r = loadGame(storage, newGame);
+    expect(hash(r.state)).toBe(hash(newGame()));
+    expect(r.error).toContain('Начата новая партия');
+    expect(storage.getItem(BROKEN_KEY)).toBe(text);
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+
+  it('любая ошибка проверки, не только SaveError, ведёт к новой партии', () => {
+    const storage = new FakeStorage();
+    saveGame(storage, newGame());
+    const text = storage.getItem(SAVE_KEY)!;
+    // Сбой внутри самой проверки: такого сейва мы не знаем, поэтому ломаем то, чем проверка пользуется.
+    const spy = vi.spyOn(Object, 'hasOwn').mockImplementation(() => {
+      throw new TypeError('сбой проверки');
+    });
+    let r;
+    try {
+      r = loadGame(storage, () => ({}) as SimState);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(r.error).toBe('Сохранение не прочиталось: сбой проверки. Начата новая партия.');
+    expect(storage.getItem(BROKEN_KEY)).toBe(text);
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
   });
 
   it('недоступный localStorage не роняет игру', () => {

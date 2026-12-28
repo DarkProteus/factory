@@ -1,15 +1,20 @@
 ---
 id: TASK-91
 title: Сейв с нетопливом в ячейке топлива вешает вкладку
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T00:35:00Z'
+updated_date: '2026-12-28T00:17:00Z'
 labels:
   - quality
 milestone: m-7
 dependencies: []
 references:
   - save
+modified_files:
+  - packages/save/src/index.forged.test.ts
+  - packages/save/src/validate.ts
+  - packages/save/src/validateResearch.ts
 priority: medium
 type: bug
 ordinal: 97000
@@ -25,7 +30,14 @@ ordinal: 97000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Тест: предмет без fuel в ячейке топлива отклоняется с SaveError
-- [ ] #2 Тест: количество в стопке больше допустимого для предмета отклоняется; сейвы, сделанные самой игрой, проходят (в лаборатории возврат единицы может превысить запас)
-- [ ] #3 pnpm test зелёный
+- [x] #1 Тест: предмет без fuel в ячейке топлива отклоняется с SaveError
+- [x] #2 Тест: количество в стопке больше допустимого для предмета отклоняется; сейвы, сделанные самой игрой, проходят (в лаборатории возврат единицы может превысить запас)
+- [x] #3 pnpm test зелёный
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+В ячейке топлива допустим только предмет с fuel. Количество в любой стопке ограничено stack предмета. У лаборатории предел больше на одну единицу технологии (labRefund): возврат единицы не ограничен вместимостью ячейки, см. sim/lab.ts.
+Цикл сжигания в sim/fuel.ts не менялся: игра сама нетопливо в ячейку не кладёт.
+<!-- SECTION:NOTES:END -->

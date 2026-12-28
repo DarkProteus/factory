@@ -38,14 +38,16 @@ export function loadGame(storage: KeyValueStorage | null, createFresh: () => Sim
   try {
     return { state: deserialize(text), error: null };
   } catch (e) {
-    if (!(e instanceof SaveError)) throw e;
+    // Любая ошибка проверки, а не только SaveError: иначе игра не стартует, а сейв остаётся на месте
+    // и роняет каждый следующий запуск.
     try {
       storage.setItem(BROKEN_KEY, text);
       storage.removeItem(SAVE_KEY);
     } catch {
       // Не удалось перенести: хуже всего, что сохранение затрётся. Игра всё равно стартует.
     }
-    return { state: createFresh(), error: `${e.message} Начата новая партия.` };
+    const message = e instanceof SaveError ? e.message : `Сохранение не прочиталось: ${reason(e)}.`;
+    return { state: createFresh(), error: `${message} Начата новая партия.` };
   }
 }
 
