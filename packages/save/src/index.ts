@@ -1,5 +1,5 @@
 import { createResearch, type SimState } from '@factory/sim';
-import { SaveError } from './errors';
+import { SaveError, show } from './errors';
 import { validateState } from './validate';
 
 export const PACKAGE = '@factory/save';
@@ -38,7 +38,7 @@ export function deserialize(text: string): SimState {
     if (typeof version === 'number' && version < 3) {
       throw new SaveError(`Сохранение устарело: версия ${version}, игра читает только версию ${SAVE_VERSION}.`);
     }
-    throw new SaveError(`Неизвестная версия сохранения: ${String(version)}. Эта игра читает версию ${SAVE_VERSION}.`);
+    throw new SaveError(`Неизвестная версия сохранения: ${show(version)}. Эта игра читает версию ${SAVE_VERSION}.`);
   }
   return validateState(state);
 }

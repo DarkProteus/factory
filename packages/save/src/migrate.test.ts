@@ -85,6 +85,8 @@ describe('сейв M3 с исследованиями', () => {
   it('изученная технология сохраняется', () => {
     const s = researched();
     s.research.done = [techId as never];
+    // По завершении игра снимает технологию с активной (addResearchProgress).
+    s.research.active = null;
     s.research.progress = {};
     expect(deserialize(serialize(s)).research.done).toEqual([techId]);
   });
